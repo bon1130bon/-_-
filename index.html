@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>みんなの通話ルーム</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:#fff7ed;color:#1f2937}
+header{background:#f97316;color:#fff;padding:12px 16px;font-weight:700;font-size:20px}
+main{max-width:980px;margin:0 auto;padding:16px}
+.card{background:#fff;border:2px solid #fed7aa;border-radius:16px;padding:16px;margin-bottom:14px}
+input,button,select{font-size:16px;padding:12px;border-radius:12px;border:2px solid #fdba74}
+button{background:#f97316;color:#fff;border-color:#ea580c;font-weight:700;cursor:pointer}
+button.sub{background:#fff;color:#c2410c}
+button:disabled{opacity:.5}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#videos{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.tile{background:#111827;border-radius:14px;overflow:hidden;position:relative;min-height:150px;color:#fff}
+.tile video{width:100%;height:100%;object-fit:cover;display:block;min-height:150px;background:#111827}
+.tile .nm{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.65);padding:3px 9px;border-radius:999px;font-size:14px}
+.tile.speaking{outline:4px solid #22c55e}
+#chatlog{height:180px;overflow:auto;border:1px solid #fed7aa;border-radius:12px;padding:10px;background:#fffbeb}
+.small{font-size:13px;color:#6b7280;line-height:1.6}
+#bottombar{position:sticky;bottom:0;background:#fff;border-top:2px solid #fed7aa;padding:10px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.react{font-size:22px;padding:6px 10px}
+.hidden{display:none}
+#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:999px;display:none;z-index:9}
+</style>
+</head>
+<body>
+<header>📞 みんなの通話ルーム</header>
+<div id="toast"></div>
+<main>
+<section id="join" class="card">
+<h2>名前を入れて入室</h2>
+<p class="small">アカウント不要・アプリ不要。ニックネームでOK。入室時はマイク・カメラOFFです。</p>
+<div class="row">
+<input id="name" placeholder="ニックネーム" maxlength="20" style="flex:1;min-width:160px">
+<input id="room" placeholder="部屋コード" maxlength="24" style="flex:1;min-width:140px">
+<button id="joinBtn">みんなの部屋に入る</button>
+</div>
+<div class="row" style="margin-top:10px">
+<button class="sub" id="newRoomBtn">新しい部屋コードを作る</button>
+<button class="sub" id="copyBtn1">招待リンクをコピー</button>
+</div>
+<p class="small">※最大50人目安。ただし50人全員映像は無理なので、映像は話している人中心・他は音声中心になります。回線によってはつながらない人が出る場合があります（中継サーバーなしのため）。</p>
+<p id="status" class="small"></p>
+</section>
+
+<section id="roomUI" class="hidden">
+<div class="card">
+<div class="row"><strong id="roomTitle"></strong><span id="count" class="small"></span><span id="connState" class="small"></span></div>
+<div id="videos" style="margin-top:10px"></div>
+</div>
+<div class="card">
+<h3>参加者</h3><ul id="people"></ul>
+<h3>チャット</h3>
+<div id="chatlog"></div>
+<div class="row" style="margin-top:8px"><input id="chatInput" placeholder="メッセージ" style="flex:1"><button id="sendBtn">送信</button></div>
+</div>
+</section>
+</main>
+
+<div id="bottombar" class="hidden">
+<button id="micBtn">🎤 マイクON</button>
+<button id="camBtn">📷 カメラON</button>
+<button id="shareBtn" class="sub">🖥 画面共有</button>
+<button id="handBtn" class="sub">✋ 挙手</button>
+<button class="sub react" data-r="👏">👏</button>
+<button class="sub react" data-r="❤️">❤️</button>
+<button class="sub react" data-r="😂">😂</button>
+<button id="copyBtn2" class="sub">🔗 招待リンクをコピー</button>
+<button id="leaveBtn" class="sub">退出</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const params=new URLSearchParams(location.search);
+let room=(params.get('room')||location.hash.replace('#','')||'minna').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,24)||'minna';
+$('room').value=room;
+let myName='',peer=null,myId='',isHost=false,localStream=null,screenStream=null;
+let conns={},calls={},people={},mutedPeers={},hand=false,lastChat=0;
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',2600)}
+function inviteURL(){return location.origin+location.pathname+'?room='+encodeURIComponent($('room').value.trim()||room)}
+async function copyInvite(){
+ const text='みんなの通話ルームだよー！アカウントなしで入れるよ📞\nリンクを開いて、名前を入れて「みんなの部屋に入る」を押すだけ。\n'+inviteURL();
+ try{await navigator.clipboard.writeText(text);toast('✅ 招待リンクをコピーしたよ')}
+ catch(e){prompt('長押しでコピーしてね',text)}
+}
+$('copyBtn1').onclick=copyInvite;$('copyBtn2').onclick=copyInvite;
+$('newRoomBtn').onclick=()=>{const c='room-'+Math.random().toString(36).slice(2,8);$('room').value=c;history.replaceState(null,'','?room='+c);toast('新しい部屋コード：'+c)};
+
+function addTile(id,name,stream,isMe){
+ let t=$('tile-'+CSS.escape(id));
+ if(!t){t=document.createElement('div');t.className='tile';t.id='tile-'+id;
+  t.innerHTML='<video autoplay playsinline '+(isMe?'muted':'')+'></video><div class="nm"></div>';
+  if(!isMe){const b=document.createElement('button');b.textContent='この人の音を消す';b.className='sub';b.style.cssText='position:absolute;right:8px;bottom:8px;font-size:12px;padding:5px 8px';
+   b.onclick=()=>{mutedPeers[id]=!mutedPeers[id];const v=t.querySelector('video');v.muted=!!mutedPeers[id];b.textContent=mutedPeers[id]?'音を戻す':'この人の音を消す'};t.appendChild(b)}
+  $('videos').appendChild(t)}
+ t.querySelector('.nm').textContent=name+(isMe?'（自分）':'');
+ if(stream)t.querySelector('video').srcObject=stream;
+ renderPeople();
+}
+function removeTile(id){const t=$('tile-'+CSS.escape(id));if(t)t.remove();delete people[id];renderPeople()}
+function renderPeople(){
+ const list=Object.entries(people);
+ $('count').textContent=list.length+'人参加中';
+ $('people').innerHTML=list.map(([id,p])=>'<li>'+escapeHtml(p.name)+(p.hand?' ✋':'')+(id===myId?'（自分）':'')+'</li>').join('');
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function chatAdd(name,text){const d=document.createElement('div');d.innerHTML='<b>'+escapeHtml(name)+'</b>：'+escapeHtml(text);$('chatlog').appendChild(d);$('chatlog').scrollTop=1e9}
+function broadcast(obj){Object.values(conns).forEach(c=>{try{c.send(obj)}catch(e){}})}
+function hostId(){return 'bonchan-tsuwa-'+room+'-host'}
+function myPeerId(){return 'bonchan-tsuwa-'+room+'-'+Math.random().toString(36).slice(2,10)}
+
+function setupConn(c){
+ if(conns[c.peer])return;conns[c.peer]=c;
+ c.on('data',d=>handleData(c.peer,d));
+ c.on('close',()=>{delete conns[c.peer];if(calls[c.peer]){calls[c.peer].close();delete calls[c.peer]}removeTile(c.peer);if(isHost)broadcastRoster()});
+ c.on('error',()=>{});
+}
+function handleData(from,d){
+ if(!d||!d.type)return;
+ if(d.type==='hello'){people[from]={name:d.name,hand:false};addTile(from,d.name,null,false);
+   if(isHost){broadcastRoster();sendTo(from,{type:'roster',people:rosterList()})}
+   if(localStream)callPeer(from);}
+ if(d.type==='roster'&&!isHost){d.people.forEach(p=>{if(p.id!==myId&&!conns[p.id])connectTo(p.id)});d.people.forEach(p=>{people[p.id]={name:p.name,hand:!!p.hand};if(p.id!==myId)addTile(p.id,p.name,null,false)});renderPeople()}
+ if(d.type==='chat')chatAdd(d.name,d.text);
+ if(d.type==='reaction')toast(d.name+' '+d.r);
+ if(d.type==='hand'){if(people[from])people[from].hand=d.hand;renderPeople();if(d.hand)toast(d.name+' が挙手 ✋')}
+ if(d.type==='bye')removeTile(from);
+}
+function sendTo(id,obj){if(conns[id])try{conns[id].send(obj)}catch(e){}}
+function rosterList(){return Object.entries(people).map(([id,p])=>({id,name:p.name,hand:!!p.hand}))}
+function broadcastRoster(){broadcast({type:'roster',people:rosterList()})}
+function connectTo(id){
+ if(id===myId||conns[id])return;
+ const c=peer.connect(id,{reliable:true});setupConn(c);
+ c.on('open',()=>c.send({type:'hello',name:myName}));
+}
+function callPeer(id){
+ if(!localStream&&!screenStream)return;
+ const stream=screenStream||localStream;
+ const call=peer.call(id,stream,{metadata:{name:myName}});calls[id]=call;
+ call.on('stream',s=>addTile(id,(people[id]||{}).name||'参加者',s,false));
+ call.on('close',()=>{});
+}
+function answerCalls(){
+ peer.on('call',call=>{
+   const stream=screenStream||localStream||new MediaStream();
+   call.answer(stream);calls[call.peer]=call;
+   call.on('stream',s=>addTile(call.peer,(call.metadata&&call.metadata.name)||(people[call.peer]||{}).name||'参加者',s,false));
+ });
+}
+function startPeer(asHost){
+ return new Promise((resolve,reject)=>{
+  const id=asHost?hostId():myPeerId();
+  const p=new Peer(id,{debug:0});
+  p.on('open',()=>{peer=p;myId=id;isHost=asHost;resolve()});
+  p.on('error',e=>{if(e.type==='unavailable-id')reject(e);else{$('connState').textContent='接続エラー：'+e.type}});
+ });
+}
+$('joinBtn').onclick=async()=>{
+ myName=($('name').value.trim()||'ゲスト').slice(0,20);
+ room=($('room').value.trim()||'minna').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,24)||'minna';
+ history.replaceState(null,'','?room='+room);
+ $('status').textContent='接続中…';
+ try{await startPeer(true)}catch(e){await startPeer(false)}
+ people[myId]={name:myName,hand:false};
+ $('join').classList.add('hidden');$('roomUI').classList.remove('hidden');$('bottombar').classList.remove('hidden');
+ $('roomTitle').textContent='部屋：'+room+(isHost?'（最初の参加者）':'');
+ addTile(myId,myName,null,true);
+ peer.on('connection',c=>{setupConn(c);c.on('open',()=>c.send({type:'hello',name:myName}))});
+ answerCalls();
+ peer.on('disconnected',()=>{$('connState').textContent='再接続中…';try{peer.reconnect()}catch(e){}});
+ peer.on('open',()=>$('connState').textContent='接続済み');
+ if(!isHost)connectTo(hostId());
+ toast('入室したよ。マイク・カメラは下のボタンでONにしてね');
+};
+
+async function ensureStream(kind){
+ if(!localStream)localStream=new MediaStream();
+ const hasAudio=localStream.getAudioTracks().length,hasVideo=localStream.getVideoTracks().length;
+ if(kind==='audio'&&hasAudio)return true;
+ if(kind==='video'&&hasVideo)return true;
+ try{
+  const s=await navigator.mediaDevices.getUserMedia(kind==='audio'?{audio:true}:{video:{width:{ideal:640},height:{ideal:360}}});
+  s.getTracks().forEach(t=>localStream.addTrack(t));
+  addTile(myId,myName,localStream,true);watchSpeaking(localStream,myId);
+  Object.keys(people).forEach(id=>{if(id!==myId)callPeer(id)});
+  return true;
+ }catch(e){toast('許可されなかったよ。アドレスバーのアイコン→権限→許可→再読み込みしてね');return false}
+}
+function watchSpeaking(stream,id){
+ try{const ctx=new AudioContext();const src=ctx.createMediaStreamSource(stream);const an=ctx.createAnalyser();src.connect(an);
+ const buf=new Uint8Array(an.frequencyBinCount);
+ setInterval(()=>{an.getByteFrequencyData(buf);const avg=buf.reduce((a,b)=>a+b,0)/buf.length;
+  const t=$('tile-'+CSS.escape(id));if(t)t.classList.toggle('speaking',avg>18)},300)}catch(e){}
+}
+$('micBtn').onclick=async()=>{
+ if(!localStream||!localStream.getAudioTracks().length){if(await ensureStream('audio'))$('micBtn').textContent='🎤 マイクOFF中にする';return}
+ const t=localStream.getAudioTracks()[0];t.enabled=!t.enabled;
+ $('micBtn').textContent=t.enabled?'🎤 マイクOFF中にする':'🎤 マイクON';
+};
+$('camBtn').onclick=async()=>{
+ if(!localStream||!localStream.getVideoTracks().length){if(await ensureStream('video'))$('camBtn').textContent='📷 カメラOFF中にする';return}
+ const t=localStream.getVideoTracks()[0];t.enabled=!t.enabled;
+ $('camBtn').textContent=t.enabled?'📷 カメラOFF中にする':'📷 カメラON';
+};
+$('shareBtn').onclick=async()=>{
+ try{screenStream=await navigator.mediaDevices.getDisplayMedia({video:true});
+  addTile(myId,myName+'（画面共有中）',screenStream,true);
+  Object.keys(people).forEach(id=>{if(id!==myId)callPeer(id)});
+  screenStream.getVideoTracks()[0].onended=()=>{screenStream=null;addTile(myId,myName,localStream,true)};
+ }catch(e){toast('画面共有はこのブラウザでは使えないか、許可されなかったよ')}
+};
+$('handBtn').onclick=()=>{hand=!hand;people[myId].hand=hand;renderPeople();broadcast({type:'hand',name:myName,hand});$('handBtn').textContent=hand?'✋ 挙手を下ろす':'✋ 挙手'};
+document.querySelectorAll('.react').forEach(b=>b.onclick=()=>{toast('自分 '+b.dataset.r);broadcast({type:'reaction',name:myName,r:b.dataset.r})});
+function sendChat(){
+ const now=Date.now();if(now-lastChat<700)return;lastChat=now;
+ const t=$('chatInput').value.trim();if(!t)return;$('chatInput').value='';
+ chatAdd(myName,t);broadcast({type:'chat',name:myName,text:t.slice(0,500)});
+}
+$('sendBtn').onclick=sendChat;
+$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});
+$('leaveBtn').onclick=()=>{broadcast({type:'bye'});if(peer)peer.destroy();location.reload()};
+window.addEventListener('beforeunload',()=>{try{broadcast({type:'bye'})}catch(e){}});
+</script>
+</body>
+</html>
