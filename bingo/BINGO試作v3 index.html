@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>盆ちゃんBINGO大会</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif; background:linear-gradient(180deg,#fff7e6,#ffe9ec); color:#333; }
+  header { background:#d7263d; color:#fff; padding:12px 16px; text-align:center; }
+  header h1 { margin:0; font-size:24px; letter-spacing:2px; }
+  .version { font-size:12px; opacity:.85; }
+  main { max-width:980px; margin:0 auto; padding:12px; }
+  .card { background:#fff; border-radius:16px; padding:16px; margin-bottom:14px; box-shadow:0 2px 10px rgba(0,0,0,.08); }
+  h2 { margin:0 0 10px; font-size:18px; }
+  button { border:0; border-radius:999px; padding:12px 20px; font-size:16px; font-weight:700; cursor:pointer; background:#d7263d; color:#fff; }
+  button.sub { background:#fff; color:#d7263d; border:2px solid #d7263d; }
+  button.small { padding:6px 12px; font-size:13px; }
+  button:disabled { opacity:.45; cursor:default; }
+  input, textarea, select { width:100%; padding:11px; border:2px solid #f0c6cc; border-radius:10px; font-size:16px; margin:6px 0 10px; background:#fff; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .row > * { flex:1; min-width:140px; }
+  .muted { color:#777; font-size:13px; }
+  #status { text-align:center; font-weight:700; padding:8px; }
+  #errorBanner { display:none; background:#fff3cd; border:2px solid #e6a817; border-radius:12px; padding:12px; margin-bottom:12px; }
+  /* ガラガラ */
+  #stage { text-align:center; }
+  #garagaraWrap { display:flex; justify-content:center; align-items:center; gap:18px; flex-wrap:wrap; }
+  #cage { width:150px; height:150px; position:relative; }
+  #cageBody { width:150px; height:150px; border:8px solid #8a5a2b; border-radius:28px; background:rgba(255,255,255,.65); position:relative; overflow:hidden; }
+  #cage.spinning #cageBody { animation:spin .45s linear infinite; }
+  @keyframes spin { from{transform:rotate(0)} to{transform:rotate(360deg)} }
+  .miniBall { position:absolute; width:26px; height:26px; border-radius:50%; color:#fff; font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; }
+  #handle { width:14px; height:64px; background:#8a5a2b; border-radius:7px; margin:6px auto 0; transform-origin:top center; }
+  #cage.spinning + #handle, .spinningHandle { animation:swing .45s ease-in-out infinite alternate; }
+  @keyframes swing { from{transform:rotate(-24deg)} to{transform:rotate(24deg)} }
+  #bigBall { width:110px; height:110px; border-radius:50%; background:radial-gradient(circle at 32% 28%,#fff,#ffd166 45%,#f59e0b); display:flex; align-items:center; justify-content:center; font-size:44px; font-weight:900; color:#7c2d12; box-shadow:0 6px 16px rgba(0,0,0,.18); }
+  #bigBall.pop { animation:pop .5s ease; }
+  @keyframes pop { 0%{transform:scale(.4)} 60%{transform:scale(1.18)} 100%{transform:scale(1)} }
+  #eventBanner { min-height:34px; font-size:20px; font-weight:900; color:#d7263d; text-align:center; margin-top:8px; }
+  #drawnList { display:flex; flex-wrap:wrap; gap:5px; justify-content:center; margin-top:8px; }
+  .drawnChip { background:#333; color:#fff; border-radius:999px; padding:3px 9px; font-size:13px; font-weight:700; }
+  .drawnChip.latest { background:#d7263d; }
+  /* BINGOカード */
+  .bingoCard { display:grid; grid-template-columns:repeat(5,1fr); gap:4px; max-width:420px; margin:0 auto; }
+  .bingoCard .head { text-align:center; font-weight:900; color:#fff; border-radius:8px; padding:6px 0; }
+  .bingoCard .cell { aspect-ratio:1; display:flex; align-items:center; justify-content:center; background:#fff8ec; border:2px solid #f0d9a8; border-radius:10px; font-size:20px; font-weight:800; position:relative; }
+  .bingoCard .cell.marked { background:#ffd166; border-color:#f59e0b; color:#7c2d12; }
+  .bingoCard .cell.latest { outline:4px solid #d7263d; animation:pop .5s ease; }
+  .bingoCard .cell.lineWin { background:#ff8fa3; border-color:#d7263d; color:#fff; }
+  .bingoCard .cell.waiting { animation:blink .7s ease-in-out infinite alternate; border-color:#d7263d; }
+  @keyframes blink { from{box-shadow:0 0 0 0 rgba(215,38,61,.0)} to{box-shadow:0 0 0 5px rgba(215,38,61,.45)} }
+  .bingoCard.mini { max-width:190px; gap:2px; }
+  .bingoCard.mini .cell { font-size:11px; border-radius:5px; border-width:1px; }
+  .bingoCard.mini .head { font-size:11px; padding:2px 0; }
+  #seatGrid, #facilitatorSeatGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(205px,1fr)); gap:12px; }
+  .seatBox { border:2px solid #f3d7db; border-radius:14px; padding:10px; background:#fffdf7; }
+  .seatBox.winner { border-color:#f59e0b; background:#fff7db; }
+  .seatBox.reach { border-color:#d7263d; border-width:3px; background:#fff0f3; box-shadow:0 0 0 3px rgba(215,38,61,.18); }
+  .seatBox.secondBingo { border-color:#9333ea; background:#faf5ff; }
+  #facilitatorSeatGrid .seatBox { cursor:pointer; }
+  #facilitatorSeatGrid .seatBox.expanded { grid-column:1 / -1; }
+  #facilitatorSeatGrid .seatBox.expanded .bingoCard.mini { max-width:420px; gap:4px; }
+  #facilitatorSeatGrid .seatBox.expanded .bingoCard.mini .cell { font-size:20px; border-radius:10px; border-width:2px; }
+  #facilitatorSeatGrid .seatBox.expanded .bingoCard.mini .head { font-size:16px; padding:6px 0; }
+  @media (max-width:560px){ #seatGrid, #facilitatorSeatGrid { grid-template-columns:repeat(auto-fill,minmax(158px,1fr)); gap:8px; } .bingoCard.mini { max-width:150px; } }
+  .seatName { font-weight:900; font-size:16px; }
+  .badge { display:inline-block; border-radius:999px; padding:2px 9px; font-size:12px; font-weight:800; background:#eee; margin:2px 2px 2px 0; }
+  .badge.reach { background:#ffe0e6; color:#d7263d; }
+  .badge.bingo { background:#d7263d; color:#fff; }
+  .badge.prize { background:#fef3c7; color:#92400e; }
+  .badge.absent { background:#e0e7ff; color:#3730a3; }
+  #confetti { position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:50; }
+  .confettiPiece { position:absolute; top:-14px; width:9px; height:14px; animation:fall linear forwards; }
+  @keyframes fall { to { transform:translateY(110vh) rotate(720deg); } }
+  .hidden { display:none !important; }
+  @media (max-width:560px){ #cage{width:118px;height:118px} #cageBody{width:118px;height:118px} #bigBall{width:88px;height:88px;font-size:36px} .bingoCard .cell{font-size:17px} }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="mainTitle">🎉 盆ちゃんBINGO大会 🎉</h1>
+  <div class="version">2026-12-25 試作v3</div>
+</header>
+<main>
+  <div id="errorBanner"></div>
+  <div id="status">読み込み中…</div>
+
+  <section id="landing" class="card hidden">
+    <h2>入り方を選んでね</h2>
+    <p class="muted">主催者は部屋を作ります。参加者は、主催者からもらった専用リンクを開くだけで自分のカードが出ます。</p>
+    <div class="row">
+      <button id="soundOnBtn">🔊 音ONで入る</button>
+      <button id="soundOffBtn" class="sub">🔇 音なしで入る</button>
+    </div>
+    <p class="muted" id="soundState"></p>
+    <hr>
+    <h2>主催者</h2>
+    <div class="row">
+      <button id="createRoomBtn">新しい部屋を作る</button>
+      <button id="resumeRoomBtn" class="sub hidden">前回の部屋を再開する</button>
+    </div>
+    <hr>
+    <h2>参加者（予備：部屋コードで入る）</h2>
+    <input id="joinCode" placeholder="部屋コード（例：ABC123）" maxlength="8" style="text-transform:uppercase">
+    <button id="joinBtn" class="sub">部屋コードで参加する</button>
+    <div id="seatPick" class="hidden">
+      <p>自分の名前を選んでね</p>
+      <div id="seatPickList"></div>
+    </div>
+  </section>
+
+  <section id="stage" class="card hidden">
+    <div id="garagaraWrap">
+      <div>
+        <div id="cage"><div id="cageBody"></div></div>
+        <div id="handle"></div>
+      </div>
+      <div>
+        <div class="muted">今回の数字</div>
+        <div id="bigBall">？</div>
+      </div>
+    </div>
+    <div id="eventBanner"></div>
+    <div id="reachInfo" class="muted"></div>
+    <div id="drawnList"></div>
+  </section>
+
+  <section id="hostPanel" class="card hidden">
+    <h2>主催者画面</h2>
+    <p>部屋コード：<strong id="roomCodeLabel" style="font-size:22px"></strong>
+      <button class="small sub" id="copyRoomLinkBtn">参加用リンクをコピー</button></p>
+    <p class="muted">設営者（裏方）のこの画面が部屋の正本です。抽選中はこのタブを閉じないでね。再読み込みしても前回の部屋を再開できます。</p>
+
+    <h2>大会名・主催者名（代理進行モード）</h2>
+    <p class="muted">主催者が不得意な場合は、設営者が場を作って主催者へ「進行用リンク」を渡せます。画面には主催者名で表示されます。</p>
+    <input id="eventTitleInput" placeholder="大会名（例：和音御殿BINGO大会）">
+    <input id="hostNameInput" placeholder="主催者名（例：きゃしこさん）">
+    <div class="row">
+      <button id="saveTitleBtn" class="sub">大会名・主催者名を保存</button>
+      <button id="copyFacilitatorLinkBtn">進行用リンクをコピー</button>
+    </div>
+    <p class="muted">進行用リンクを開いた主催者は、抽選ボタンと景品確定だけができます。名前追加・カード発行・リセット等の設定操作はできません。設営者もこの画面から抽選できます。</p>
+
+    <h2>参加者の名前を追加</h2>
+    <p class="muted">1行に1人。参加してない人・遅れて来る人も先に追加できます。追加すると席とカードが発行されます。</p>
+    <textarea id="namesInput" rows="5" placeholder="例：&#10;きゃしこさん&#10;幸ちゃん&#10;盆ちゃん"></textarea>
+    <button id="addNamesBtn">名前を追加してカード発行</button>
+
+    <h2 style="margin-top:18px">景品リスト</h2>
+    <p class="muted">1行に1つ。初回BINGOの人に上から順に割り当てます（あとから変更もできます）。</p>
+    <textarea id="prizesInput" rows="4" placeholder="例：&#10;景品A&#10;景品B&#10;景品C"></textarea>
+    <button id="savePrizesBtn" class="sub">景品リストを保存</button>
+
+    <h2 style="margin-top:18px">抽選</h2>
+    <div class="row">
+      <button id="drawBtn" style="font-size:20px;padding:16px">🎰 ガラガラ抽選する</button>
+      <button id="resetDrawBtn" class="sub">抽選をリセット</button>
+    </div>
+    <p class="muted" id="drawCount"></p>
+
+    <h2 style="margin-top:18px">全員のカード（自動マーク）</h2>
+    <div id="seatGrid"></div>
+  </section>
+
+  <section id="facilitatorPanel" class="card hidden">
+    <h2 id="facilitatorTitle">進行画面</h2>
+    <p class="muted">あなたは進行役です。抽選ボタンと景品確定ができ、みんなのカードも見られます（表示のみ）。設営・カード配布は裏方が済ませています。</p>
+    <button id="facilitatorDrawBtn" style="font-size:22px;padding:18px;width:100%">🎰 ガラガラ抽選する</button>
+    <p class="muted" id="facilitatorDrawCount"></p>
+    <h2 style="margin-top:18px">景品確定</h2>
+    <div id="facilitatorPrizeList"><p class="muted">まだBINGOした人はいません。</p></div>
+    <div id="facilitatorOwnCardWrap" class="hidden">
+      <h2 style="margin-top:18px">あなたのカード</h2>
+      <div id="facilitatorOwnCard"></div>
+    </div>
+    <h2 style="margin-top:18px">みんなのカード</h2>
+    <p class="muted">全員のカードを自動マーク付きで表示します（不参加で主催者保持のカードも含む）。表示のみで編集はできません。カードをタップすると大きく表示されます。</p>
+    <div id="facilitatorSeatGrid"></div>
+    <h2 style="margin-top:18px">みんなの状態</h2>
+    <div id="facilitatorStatusList"></div>
+  </section>
+
+  <section id="guestPanel" class="card hidden">
+    <h2 id="guestTitle">あなたのカード</h2>
+    <div id="guestCard"></div>
+    <p class="muted" style="text-align:center">数字は自動でマークされます。眺めているだけで大丈夫だよ。</p>
+    <h2>みんなの状態</h2>
+    <div id="guestStatusList"></div>
+  </section>
+</main>
+<div id="confetti"></div>
+
+<script>
+"use strict";
+const VERSION = "2026-12-25 試作v3";
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let soundOn = localStorage.getItem("bingoSound") === "on";
+let audioCtx = null;
+let mode = null; // "host" | "guest" | "facilitator"
+let facilitatorState = null;
+let facilitatorTokenParam = params.get("facilitator") || "";
+let peer = null;
+let hostState = null;      // 主催者の正本
+let guestState = null;     // 参加者が受け取る表示用
+let guestSeatId = params.get("seat") || localStorage.getItem("bingoSeatId") || "";
+let guestToken = params.get("token") || localStorage.getItem("bingoSeatToken") || "";
+let guestRoom = (params.get("room") || localStorage.getItem("bingoRoom") || "").toUpperCase();
+let hostConn = null;       // 参加者→主催者
+const guestConns = new Map(); // 主催者側: connId -> {conn, seatId}
+let drawing = false;
+let latestNumber = null;
+let expandedSeatId = ""; // 進行役画面で拡大表示中の席
+
+const LINES = [
+  [0,1,2,3,4],[5,6,7,8,9],[10,11,12,13,14],[15,16,17,18,19],[20,21,22,23,24],
+  [0,5,10,15,20],[1,6,11,16,21],[2,7,12,17,22],[3,8,13,18,23],[4,9,14,19,24],
+  [0,6,12,18,24],[4,8,12,16,20]
+];
+const HEADERS = ["B","I","N","G","O"];
+const HEADER_COLORS = ["#2563eb","#dc2626","#16a34a","#9333ea","#ea580c"];
+
+function showError(msg) {
+  const b = $("errorBanner");
+  b.innerHTML = "";
+  const p = document.createElement("div");
+  p.textContent = "⚠ " + msg;
+  const btn = document.createElement("button");
+  btn.textContent = "再試行（再読み込み）";
+  btn.className = "small";
+  btn.onclick = () => location.reload();
+  b.append(p, btn);
+  b.style.display = "block";
+}
+window.addEventListener("error", e => showError("エラーが起きました：" + (e.message || "不明") + "。画面はそのまま残しています。"));
+
+function setStatus(t){ $("status").textContent = t; }
+function applyTitle(state){
+  if(!state) return;
+  const hostName = state.hostName || "";
+  const title = state.title || "";
+  if(title) $("mainTitle").textContent = "🎉 " + title + " 🎉";
+  else if(hostName) $("mainTitle").textContent = "🎉 " + hostName + "のBINGO大会 🎉";
+  else $("mainTitle").textContent = "🎉 盆ちゃんBINGO大会 🎉";
+  document.title = (title || (hostName ? hostName + "のBINGO大会" : "盆ちゃんBINGO大会"));
+}
+function randCode(n){ const c="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let s=""; for(let i=0;i<n;i++) s+=c[Math.floor(Math.random()*c.length)]; return s; }
+function uid(){ return Math.random().toString(36).slice(2,10); }
+function peerIdFor(room){ return "bon-bingo-" + room.toLowerCase(); }
+
+function makeCard(){
+  const card = new Array(25);
+  for(let col=0; col<5; col++){
+    const pool = [];
+    for(let n=col*15+1; n<=col*15+15; n++) pool.push(n);
+    for(let i=pool.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [pool[i],pool[j]]=[pool[j],pool[i]]; }
+    for(let row=0; row<5; row++) card[row*5+col] = pool[row];
+  }
+  card[12] = 0; // FREE
+  return card;
+}
+function markedSet(card, drawn){
+  const d = new Set(drawn);
+  const m = new Set();
+  card.forEach((n,i)=>{ if(n===0 || d.has(n)) m.add(i); });
+  return m;
+}
+function completedLines(card, drawn){
+  const m = markedSet(card, drawn);
+  return LINES.map((line,idx)=>({idx,line})).filter(({line})=>line.every(i=>m.has(i)));
+}
+function reachInfo(card, drawn, baseline){
+  const m = markedSet(card, drawn);
+  const waits = [];
+  LINES.forEach((line,idx)=>{
+    if(baseline && baseline.includes(idx)) return;
+    const un = line.filter(i=>!m.has(i));
+    if(un.length===1) waits.push(card[un[0]]);
+  });
+  return waits;
+}
+function seatDerived(seat, drawn){
+  const done = completedLines(seat.card, drawn).filter(({idx})=>!seat.baseline.includes(idx));
+  const waits = reachInfo(seat.card, drawn, seat.baseline);
+  return { lines: done, lineCount: done.length, waits, isReach: waits.length>0 && done.length===0 };
+}
+
+/* ---------- 音 ---------- */
+function ensureAudio(){
+  if(!soundOn) return;
+  if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+  if(audioCtx && audioCtx.state==="suspended") audioCtx.resume();
+}
+function beep(freq, dur, delay, type){
+  if(!soundOn || !audioCtx) return;
+  const t = audioCtx.currentTime + (delay||0);
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type||"sine"; o.frequency.value = freq;
+  g.gain.setValueAtTime(.12,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t+dur);
+}
+function soundGaragara(){ for(let i=0;i<10;i++) beep(300+Math.random()*500,.06,i*.16,"square"); }
+function soundReveal(){ beep(880,.18,0); beep(1320,.25,.14); }
+function soundBingo(){ [523,659,784,1047,1319].forEach((f,i)=>beep(f,.32,i*.16,"triangle")); }
+
+/* ---------- 表示 ---------- */
+function cardHTML(card, drawn, opts){
+  opts = opts||{};
+  const m = markedSet(card, drawn);
+  const winCells = new Set();
+  completedLines(card, drawn).forEach(({line})=>line.forEach(i=>winCells.add(i)));
+  const waits = new Set(reachInfo(card, drawn, opts.baseline||[]));
+  let h = '<div class="bingoCard'+(opts.mini?" mini":"")+'">';
+  HEADERS.forEach((x,i)=>{ h += '<div class="head" style="background:'+HEADER_COLORS[i]+'">'+x+'</div>'; });
+  card.forEach((n,i)=>{
+    const cls = ["cell"];
+    if(m.has(i)) cls.push("marked");
+    if(winCells.has(i)) cls.push("lineWin");
+    if(n===latestNumber && m.has(i)) cls.push("latest");
+    if(waits.has(n) && !m.has(i)) cls.push("waiting");
+    h += '<div class="'+cls.join(" ")+'">'+(n===0?"FREE":n)+'</div>';
+  });
+  return h + "</div>";
+}
+function seatBadges(seat, drawn){
+  const d = seatDerived(seat, drawn);
+  let h = "";
+  if(!seat.claimed) h += '<span class="badge absent">未参加（主催者保持）</span>';
+  if(d.isReach) h += '<span class="badge reach">リーチ！あと '+d.waits.join("・")+'</span>';
+  if(seat.winner) h += '<span class="badge bingo">BINGO当選済み</span>';
+  if(d.lineCount>=2) h += '<span class="badge bingo">'+d.lineCount+'回目BINGO（演出のみ・景品対象外）</span>';
+  if(seat.prize) h += '<span class="badge prize">🎁 '+escapeHtml(seat.prize)+'</span>';
+  return h;
+}
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+function renderStage(state){
+  applyTitle(state);
+  $("stage").classList.remove("hidden");
+  const drawn = state.drawn;
+  latestNumber = drawn.length ? drawn[drawn.length-1] : null;
+  if(!drawing) $("bigBall").textContent = latestNumber===null ? "？" : latestNumber;
+  $("drawnList").innerHTML = drawn.map((n,i)=>'<span class="drawnChip'+(i===drawn.length-1?" latest":"")+'">'+n+'</span>').join("");
+  const reachNames = state.seats.filter(s=>seatDerived(s,drawn).isReach).map(s=>s.name);
+  $("reachInfo").textContent = reachNames.length ? "リーチ中：" + reachNames.join("、") : "";
+}
+function renderHost(){
+  if(!hostState) return;
+  renderStage(hostState);
+  $("roomCodeLabel").textContent = hostState.room;
+  if(document.activeElement !== $("eventTitleInput")) $("eventTitleInput").value = hostState.title || "";
+  if(document.activeElement !== $("hostNameInput")) $("hostNameInput").value = hostState.hostName || "";
+  $("drawCount").textContent = "抽選済み " + hostState.drawn.length + " / 75 個　参加席 " + hostState.seats.length + " 人";
+  $("drawBtn").disabled = drawing || hostState.drawn.length>=75;
+  const grid = $("seatGrid");
+  grid.innerHTML = "";
+  hostState.seats.forEach(seat=>{
+    const box = document.createElement("div");
+    box.className = "seatBox" + (seat.winner ? " winner" : "");
+    const link = location.origin + location.pathname + "?room=" + hostState.room + "&seat=" + seat.id + "&token=" + seat.token;
+    let prizeSelect = "";
+    if(seat.winner){
+      const opts = ['<option value="">景品なし</option>'].concat(hostState.prizes.map(p=>'<option value="'+escapeHtml(p)+'"'+(seat.prize===p?" selected":"")+'>'+escapeHtml(p)+'</option>')).join("");
+      prizeSelect = '<label class="muted">景品</label><select data-prize-for="'+seat.id+'">'+opts+'</select>';
+    }
+    box.innerHTML =
+      '<div class="seatName">'+escapeHtml(seat.name)+'</div>' +
+      '<div>'+seatBadges(seat, hostState.drawn)+'</div>' +
+      cardHTML(seat.card, hostState.drawn, {mini:true, baseline:seat.baseline}) +
+      prizeSelect +
+      '<div class="row" style="margin-top:8px"><button class="small sub" data-copy="'+link+'">専用リンクをコピー</button>' +
+      '<button class="small sub" data-remove="'+seat.id+'">席を削除</button></div>';
+    grid.appendChild(box);
+  });
+  grid.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>copyText(b.dataset.copy, "専用リンクをコピーしました"));
+  grid.querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>{
+    const seat = hostState.seats.find(s=>s.id===b.dataset.remove);
+    if(seat && confirm(seat.name+"さんの席とカードを削除しますか？")){
+      hostState.seats = hostState.seats.filter(s=>s.id!==seat.id);
+      saveHost(); renderHost(); broadcastState();
+    }
+  });
+  grid.querySelectorAll("[data-prize-for]").forEach(sel=>sel.onchange=()=>{
+    const seat = hostState.seats.find(s=>s.id===sel.dataset.prizeFor);
+    if(seat){ seat.prize = sel.value; saveHost(); renderHost(); broadcastState(); }
+  });
+}
+function renderGuest(){
+  if(!guestState) return;
+  renderStage(guestState);
+  const me = guestState.me;
+  if(me){
+    $("guestTitle").textContent = me.name + "さんのカード";
+    $("guestCard").innerHTML = cardHTML(me.card, guestState.drawn, {baseline:me.baseline}) +
+      '<div style="text-align:center;margin-top:8px">'+seatBadges(me, guestState.drawn)+'</div>';
+  }
+  $("guestStatusList").innerHTML = guestState.seats.map(s=>
+    '<div style="padding:6px 0;border-bottom:1px solid #f3d7db"><strong>'+escapeHtml(s.name)+'</strong> '+seatBadges(s, guestState.drawn)+'</div>'
+  ).join("");
+}
+function renderFacilitator(){
+  if(!facilitatorState) return;
+  renderStage(facilitatorState);
+  const hostName = facilitatorState.hostName || "";
+  $("facilitatorTitle").textContent = hostName ? hostName + "の進行画面" : "進行画面";
+  $("facilitatorDrawBtn").disabled = drawing || facilitatorState.drawn.length>=75;
+  $("facilitatorDrawCount").textContent = "抽選済み " + facilitatorState.drawn.length + " / 75 個　参加席 " + facilitatorState.seats.length + " 人";
+  const winners = facilitatorState.seats.filter(s=>s.winner);
+  const list = $("facilitatorPrizeList");
+  if(!winners.length){
+    list.innerHTML = '<p class="muted">まだBINGOした人はいません。</p>';
+  } else {
+    list.innerHTML = "";
+    winners.forEach(seat=>{
+      const row = document.createElement("div");
+      row.style.cssText = "padding:8px 0;border-bottom:1px solid #f3d7db";
+      const opts = ['<option value="">景品なし</option>'].concat(facilitatorState.prizes.map(p=>'<option value="'+escapeHtml(p)+'"'+(seat.prize===p?" selected":"")+'>'+escapeHtml(p)+'</option>')).join("");
+      row.innerHTML = "<strong>"+escapeHtml(seat.name)+"さん</strong> "+seatBadges(seat, facilitatorState.drawn)+
+        '<label class="muted">景品を確定・変更</label><select data-fac-prize="'+seat.id+'">'+opts+'</select>';
+      list.appendChild(row);
+    });
+    list.querySelectorAll("[data-fac-prize]").forEach(sel=>sel.onchange=()=>{
+      if(hostConn && hostConn.open) hostConn.send({type:"facilitatorPrize", token:facilitatorTokenParam, seatId:sel.dataset.facPrize, prize:sel.value});
+      setStatus("景品を確定しました");
+    });
+  }
+  const me = facilitatorState.me;
+  if(me){
+    $("facilitatorOwnCardWrap").classList.remove("hidden");
+    $("facilitatorOwnCard").innerHTML = cardHTML(me.card, facilitatorState.drawn, {baseline:me.baseline}) +
+      '<div style="text-align:center;margin-top:8px">'+seatBadges(me, facilitatorState.drawn)+'</div>';
+  }
+  const grid = $("facilitatorSeatGrid");
+  grid.innerHTML = "";
+  if(!facilitatorState.seats.length){
+    grid.innerHTML = '<p class="muted">まだ参加席がありません。設営者が名前を追加するとここにカードが出ます。</p>';
+  }
+  facilitatorState.seats.forEach(seat=>{
+    const d = seatDerived(seat, facilitatorState.drawn);
+    const box = document.createElement("div");
+    box.className = "seatBox" + (seat.winner ? " winner" : "") + (d.waits.length ? " reach" : "") + (d.lineCount>=2 ? " secondBingo" : "") + (expandedSeatId===seat.id ? " expanded" : "");
+    box.title = "タップで拡大／縮小";
+    const extraReach = (seat.winner && d.waits.length) ? '<span class="badge reach">リーチ！あと '+d.waits.join("・")+'</span>' : "";
+    box.innerHTML =
+      '<div class="seatName">'+escapeHtml(seat.name)+'</div>' +
+      '<div>'+seatBadges(seat, facilitatorState.drawn)+extraReach+'</div>' +
+      cardHTML(seat.card, facilitatorState.drawn, {mini:true, baseline:seat.baseline});
+    box.onclick = ()=>{
+      expandedSeatId = (expandedSeatId===seat.id) ? "" : seat.id;
+      renderFacilitator();
+    };
+    grid.appendChild(box);
+  });
+  $("facilitatorStatusList").innerHTML = facilitatorState.seats.map(s=>
+    '<div style="padding:6px 0;border-bottom:1px solid #f3d7db"><strong>'+escapeHtml(s.name)+'</strong> '+seatBadges(s, facilitatorState.drawn)+'</div>'
+  ).join("");
+}
+function copyText(text, msg){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(()=>setStatus(msg)).catch(()=>prompt("コピーしてね", text));
+  } else prompt("コピーしてね", text);
+}
+function confetti(){
+  const wrap = $("confetti");
+  const colors = ["#d7263d","#ffd166","#2563eb","#16a34a","#9333ea"];
+  for(let i=0;i<70;i++){
+    const p = document.createElement("div");
+    p.className = "confettiPiece";
+    p.style.left = Math.random()*100 + "vw";
+    p.style.background = colors[i%colors.length];
+    p.style.animationDuration = (1.6+Math.random()*1.6) + "s";
+    p.style.animationDelay = (Math.random()*.5) + "s";
+    wrap.appendChild(p);
+    setTimeout(()=>p.remove(), 3800);
+  }
+}
+function startGaragaraAnim(){
+  drawing = true;
+  $("cage").classList.add("spinning");
+  $("handle").classList.add("spinningHandle");
+  $("bigBall").textContent = "？";
+  $("eventBanner").textContent = "ガラガラ抽選中…";
+  ensureAudio(); soundGaragara();
+  if(mode==="host") renderHost();
+  if(mode==="facilitator") renderFacilitator();
+}
+function stopGaragaraAnim(number, eventText, isBingo){
+  drawing = false;
+  $("cage").classList.remove("spinning");
+  $("handle").classList.remove("spinningHandle");
+  const ball = $("bigBall");
+  ball.textContent = number;
+  ball.classList.remove("pop"); void ball.offsetWidth; ball.classList.add("pop");
+  $("eventBanner").textContent = eventText || "";
+  if(isBingo){ confetti(); soundBingo(); } else soundReveal();
+}
+
+/* ---------- 主催者 ---------- */
+function saveHost(){
+  if(hostState) localStorage.setItem("bingoHostState", JSON.stringify(hostState));
+}
+function guestPayload(seatId){
+  const me = hostState.seats.find(s=>s.id===seatId) || null;
+  return {
+    type:"state",
+    room: hostState.room,
+    title: hostState.title || "",
+    hostName: hostState.hostName || "",
+    drawn: hostState.drawn,
+    prizes: hostState.prizes,
+    me: me ? {id:me.id,name:me.name,card:me.card,baseline:me.baseline,claimed:me.claimed,winner:me.winner,prize:me.prize} : null,
+    seats: hostState.seats.map(s=>({id:s.id,name:s.name,card:s.card,baseline:s.baseline,claimed:s.claimed,winner:s.winner,prize:s.prize}))
+  };
+}
+function broadcastState(event){
+  guestConns.forEach((entry)=>{
+    const conn = entry.conn, seatId = entry.seatId;
+    if(conn.open){
+      const payload = guestPayload(seatId);
+      payload.role = entry.role || "guest";
+      if(event) payload.event = event;
+      try{ conn.send(payload); }catch(e){}
+    }
+  });
+}
+function broadcastRaw(obj){
+  guestConns.forEach(({conn})=>{ if(conn.open){ try{ conn.send(obj); }catch(e){} } });
+}
+function startHost(state){
+  mode = "host";
+  hostState = state;
+  if(!hostState.title) hostState.title = "";
+  if(!hostState.hostName) hostState.hostName = "";
+  if(!hostState.facilitatorToken) hostState.facilitatorToken = uid()+uid();
+  $("landing").classList.add("hidden");
+  $("hostPanel").classList.remove("hidden");
+  $("prizesInput").value = hostState.prizes.join("\n");
+  saveHost(); renderHost();
+  setStatus("部屋を準備しています…");
+  if(typeof Peer === "undefined"){ showError("PeerJSを読み込めませんでした。通信環境を確認して再試行してね。"); return; }
+  peer = new Peer(peerIdFor(hostState.room), {debug:0});
+  peer.on("open", ()=> setStatus("部屋コード " + hostState.room + " で待機中。専用リンクを参加者に配ってね。"));
+  peer.on("connection", conn=>{
+    guestConns.set(conn.peer, {conn, seatId:"", role:"guest"});
+    conn.on("data", data=> handleGuestData(conn, data));
+    conn.on("close", ()=> guestConns.delete(conn.peer));
+    conn.on("error", ()=> guestConns.delete(conn.peer));
+  });
+  peer.on("error", err=>{
+    if(err.type === "unavailable-id") showError("この部屋コードは使用中です。新しい部屋を作り直してね。");
+    else showError("接続エラー（"+err.type+"）。主催者画面は残っています。再読み込みで部屋を再開できます。");
+  });
+  setInterval(()=>broadcastRaw({type:"ping", t:Date.now()}), 5000);
+}
+function handleGuestData(conn, data){
+  if(!data || !data.type) return;
+  const entry = guestConns.get(conn.peer) || {conn, seatId:"", role:"guest"};
+  if(data.type === "list"){
+    conn.send({type:"seatList", seats: hostState.seats.map(s=>({id:s.id,name:s.name,claimed:s.claimed}))});
+    return;
+  }
+  if(data.type === "hello"){
+    let seat = null;
+    if(data.seatId && data.token) seat = hostState.seats.find(s=>s.id===data.seatId && s.token===data.token);
+    if(!seat && data.seatId) seat = hostState.seats.find(s=>s.id===data.seatId);
+    if(!seat){ conn.send({type:"error", message:"席が見つかりません。主催者に専用リンクを確認してね。"}); return; }
+    seat.claimed = true;
+    entry.seatId = seat.id;
+    guestConns.set(conn.peer, entry);
+    saveHost(); renderHost();
+    conn.send(guestPayload(seat.id));
+    broadcastState();
+    return;
+  }
+  if(data.type === "helloFacilitator"){
+    if(!data.token || data.token !== hostState.facilitatorToken){
+      conn.send({type:"error", message:"進行用リンクが正しくありません。設営者にリンクを確認してね。"});
+      return;
+    }
+    entry.role = "facilitator";
+    if(data.seatId && data.seatToken){
+      const seat = hostState.seats.find(s=>s.id===data.seatId && s.token===data.seatToken);
+      if(seat){ seat.claimed = true; entry.seatId = seat.id; }
+    }
+    guestConns.set(conn.peer, entry);
+    saveHost(); renderHost();
+    const payload = guestPayload(entry.seatId); payload.role = "facilitator";
+    conn.send(payload);
+    broadcastState();
+    return;
+  }
+  if(data.type === "facilitatorDraw"){
+    if(entry.role !== "facilitator" || data.token !== hostState.facilitatorToken) return;
+    drawNumber(); // drawingフラグで二重抽選防止。設営者ボタンと共通
+    return;
+  }
+  if(data.type === "facilitatorPrize"){
+    if(entry.role !== "facilitator" || data.token !== hostState.facilitatorToken) return;
+    const seat = hostState.seats.find(s=>s.id===data.seatId);
+    if(seat && seat.winner){
+      seat.prize = String(data.prize || "");
+      saveHost(); renderHost(); broadcastState();
+    }
+    return;
+  }
+  if(data.type === "pong") return;
+}
+function addNames(){
+  const names = $("namesInput").value.split("\n").map(s=>s.trim()).filter(Boolean);
+  if(!names.length){ alert("名前を1行に1人ずつ入れてね"); return; }
+  names.forEach(name=>{
+    const card = makeCard();
+    const baseline = completedLines(card, hostState.drawn).map(x=>x.idx);
+    hostState.seats.push({id:uid(), token:uid()+uid(), name, card, baseline, claimed:false, winner:false, prize:""});
+  });
+  $("namesInput").value = "";
+  saveHost(); renderHost(); broadcastState();
+  setStatus(names.length + "人分の席とカードを発行しました。専用リンクを配ってね。");
+}
+function drawNumber(){
+  if(drawing || !hostState || hostState.drawn.length>=75) return;
+  if(!hostState.seats.length){ alert("先に参加者の名前を追加してね"); return; }
+  const remaining = [];
+  for(let n=1;n<=75;n++) if(!hostState.drawn.includes(n)) remaining.push(n);
+  const number = remaining[Math.floor(Math.random()*remaining.length)];
+  const before = new Map(hostState.seats.map(s=>[s.id, seatDerived(s, hostState.drawn).lineCount]));
+  startGaragaraAnim();
+  broadcastRaw({type:"drawStart"});
+  const spinMs = hostState.drawn.length >= 45 ? 1200 : 1800;
+  setTimeout(()=>{
+    hostState.drawn.push(number);
+    const events = [];
+    let anyBingo = false;
+    hostState.seats.forEach(seat=>{
+      const after = seatDerived(seat, hostState.drawn).lineCount;
+      const prev = before.get(seat.id) || 0;
+      if(after > prev){
+        anyBingo = true;
+        if(!seat.winner){
+          seat.winner = true;
+          if(!seat.prize){
+            const used = new Set(hostState.seats.map(s=>s.prize).filter(Boolean));
+            const free = hostState.prizes.find(p=>!used.has(p));
+            if(free) seat.prize = free;
+          }
+          events.push("🎉 " + seat.name + "さん BINGO！" + (seat.prize ? " 🎁" + seat.prize : ""));
+        } else {
+          events.push("🎉 " + seat.name + "さん " + after + "回目BINGO！（演出のみ・景品対象外）");
+        }
+      }
+    });
+    const reachNames = hostState.seats.filter(s=>seatDerived(s,hostState.drawn).isReach).map(s=>s.name);
+    if(!events.length && reachNames.length) events.push("リーチ：" + reachNames.join("、"));
+    const text = events.join("　");
+    saveHost();
+    stopGaragaraAnim(number, text, anyBingo);
+    renderHost();
+    broadcastState({number, text, isBingo:anyBingo});
+  }, spinMs);
+}
+
+/* ---------- 参加者 ---------- */
+function startGuest(room, seatId, token){
+  mode = facilitatorTokenParam ? "facilitator" : "guest";
+  guestRoom = room; guestSeatId = seatId||""; guestToken = token||"";
+  localStorage.setItem("bingoRoom", room);
+  if(guestSeatId) localStorage.setItem("bingoSeatId", guestSeatId);
+  if(guestToken) localStorage.setItem("bingoSeatToken", guestToken);
+  $("landing").classList.add("hidden");
+  if(mode==="facilitator") $("facilitatorPanel").classList.remove("hidden"); else $("guestPanel").classList.remove("hidden");
+  $("stage").classList.remove("hidden");
+  setStatus("部屋 " + room + " に接続しています…");
+  if(typeof Peer === "undefined"){ showError("PeerJSを読み込めませんでした。通信環境を確認して再試行してね。"); return; }
+  peer = new Peer({debug:0});
+  peer.on("open", ()=>{
+    hostConn = peer.connect(peerIdFor(room), {reliable:true});
+    hostConn.on("open", ()=>{
+      setStatus("主催者に接続しました。カードを受け取っています…");
+      if(mode==="facilitator") hostConn.send({type:"helloFacilitator", token:facilitatorTokenParam, seatId:guestSeatId, seatToken:guestToken});
+      else if(guestSeatId) hostConn.send({type:"hello", seatId:guestSeatId, token:guestToken});
+      else hostConn.send({type:"list"});
+    });
+    hostConn.on("data", data=>{
+      if(!data) return;
+      if(data.type === "ping"){ try{ hostConn.send({type:"pong"}); }catch(e){} return; }
+      if(data.type === "error"){ showError(data.message); setStatus("席を確認できませんでした"); return; }
+      if(data.type === "seatList"){
+        $("landing").classList.remove("hidden");
+        $("seatPick").classList.remove("hidden");
+        const list = $("seatPickList");
+        list.innerHTML = "";
+        if(!data.seats.length) list.textContent = "まだ席がありません。主催者が名前を追加するまで待ってね。";
+        data.seats.forEach(s=>{
+          const b = document.createElement("button");
+          b.className = "sub"; b.style.margin = "4px";
+          b.textContent = s.name + (s.claimed ? "（参加中）" : "");
+          b.onclick = ()=>{ guestSeatId = s.id; localStorage.setItem("bingoSeatId", s.id); hostConn.send({type:"hello", seatId:s.id, token:""}); };
+          list.appendChild(b);
+        });
+        setStatus("自分の名前を選んでね");
+        return;
+      }
+      if(data.type === "drawStart"){ startGaragaraAnim(); return; }
+      if(data.type === "state"){
+        guestState = data;
+        $("landing").classList.add("hidden");
+        if(data.event){
+          stopGaragaraAnim(data.event.number, data.event.text, data.event.isBingo);
+        } else if(drawing){
+          drawing = false;
+          $("cage").classList.remove("spinning");
+          $("handle").classList.remove("spinningHandle");
+        }
+        if(mode==="facilitator"){ facilitatorState = data; renderFacilitator(); }
+        else renderGuest();
+        setStatus("部屋 " + room + (mode==="facilitator" ? " の進行役として接続中" : " に参加中"));
+      }
+    });
+    hostConn.on("close", ()=>{ showError("主催者との接続が切れました。主催者が画面を開いているか確認して、再試行してね。"); setStatus("接続が切れました"); });
+    hostConn.on("error", err=> showError("接続エラー（"+err.type+"）。再試行してね。"));
+  });
+  peer.on("error", err=>{
+    if(err.type === "peer-unavailable") showError("部屋が見つかりません。主催者が部屋を開いているか、部屋コードが合っているか確認してね。");
+    else showError("接続エラー（"+err.type+"）。再試行してね。");
+  });
+}
+
+/* ---------- 初期化 ---------- */
+function buildCageBalls(){
+  const body = $("cageBody");
+  const colors = ["#2563eb","#dc2626","#16a34a","#9333ea","#ea580c","#0891b2"];
+  for(let i=0;i<14;i++){
+    const b = document.createElement("div");
+    b.className = "miniBall";
+    b.style.background = colors[i%colors.length];
+    b.style.left = (8 + Math.random()*72) + "%";
+    b.style.top = (8 + Math.random()*72) + "%";
+    b.textContent = 1 + Math.floor(Math.random()*75);
+    body.appendChild(b);
+  }
+}
+function updateSoundLabel(){
+  $("soundState").textContent = soundOn ? "音ON（抽選音・BINGO音が出ます）" : "音なし（画面の演出だけで進みます）";
+}
+$("soundOnBtn").onclick = ()=>{ soundOn = true; localStorage.setItem("bingoSound","on"); ensureAudio(); beep(880,.15,0); updateSoundLabel(); };
+$("soundOffBtn").onclick = ()=>{ soundOn = false; localStorage.setItem("bingoSound","off"); updateSoundLabel(); };
+$("createRoomBtn").onclick = ()=>{
+  ensureAudio();
+  startHost({room:randCode(6), seats:[], drawn:[], prizes:[], title:"", hostName:"", facilitatorToken:uid()+uid()});
+};
+$("resumeRoomBtn").onclick = ()=>{
+  ensureAudio();
+  try{
+    const saved = JSON.parse(localStorage.getItem("bingoHostState"));
+    if(saved && saved.room) startHost(saved);
+    else showError("前回の部屋データが見つかりませんでした。");
+  }catch(e){ showError("前回の部屋データを読み込めませんでした。"); }
+};
+$("joinBtn").onclick = ()=>{
+  ensureAudio();
+  const code = $("joinCode").value.trim().toUpperCase();
+  if(!code){ alert("部屋コードを入れてね"); return; }
+  startGuest(code, "", "");
+};
+$("addNamesBtn").onclick = addNames;
+$("savePrizesBtn").onclick = ()=>{
+  hostState.prizes = $("prizesInput").value.split("\n").map(s=>s.trim()).filter(Boolean);
+  saveHost(); renderHost(); broadcastState();
+  setStatus("景品リストを保存しました（" + hostState.prizes.length + "個）");
+};
+$("drawBtn").onclick = drawNumber;
+$("resetDrawBtn").onclick = ()=>{
+  if(!confirm("抽選結果・当選・景品割り当てをリセットしますか？（席とカードは残ります）")) return;
+  hostState.drawn = [];
+  hostState.seats.forEach(s=>{ s.winner=false; s.prize=""; s.baseline=[]; });
+  $("eventBanner").textContent = "";
+  saveHost(); renderHost(); broadcastState();
+};
+$("copyRoomLinkBtn").onclick = ()=>{
+  copyText(location.origin + location.pathname + "?room=" + hostState.room, "参加用リンクをコピーしました");
+};
+$("saveTitleBtn").onclick = ()=>{
+  hostState.title = $("eventTitleInput").value.trim();
+  hostState.hostName = $("hostNameInput").value.trim();
+  saveHost(); renderHost(); broadcastState();
+  setStatus("大会名・主催者名を保存しました");
+};
+$("copyFacilitatorLinkBtn").onclick = ()=>{
+  if(!hostState.facilitatorToken) hostState.facilitatorToken = uid()+uid();
+  saveHost();
+  copyText(location.origin + location.pathname + "?room=" + hostState.room + "&facilitator=" + hostState.facilitatorToken,
+    "進行用リンクをコピーしました。主催者に渡してね");
+};
+$("facilitatorDrawBtn").onclick = ()=>{
+  ensureAudio();
+  if(drawing) return;
+  $("facilitatorDrawBtn").disabled = true;
+  if(hostConn && hostConn.open) hostConn.send({type:"facilitatorDraw", token:facilitatorTokenParam});
+  else showError("設営者と接続できていません。再試行してね。");
+};
+
+buildCageBalls();
+updateSoundLabel();
+const savedHost = localStorage.getItem("bingoHostState");
+if(savedHost) $("resumeRoomBtn").classList.remove("hidden");
+if(guestRoom && (guestSeatId || params.get("room"))){
+  // 専用リンク／参加用リンクから来た人はそのまま参加者として接続
+  $("landing").classList.add("hidden");
+  startGuest(guestRoom, guestSeatId, guestToken);
+} else {
+  $("landing").classList.remove("hidden");
+  setStatus("主催者は部屋を作ってね。参加者は専用リンクを開いてね。");
+}
+</script>
+</body>
+</html>
